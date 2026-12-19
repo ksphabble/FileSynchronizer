@@ -170,8 +170,10 @@ namespace FileSynchronizer
                 return;
             }
 
-            if ((radioButtonSyncInterval.Checked && String.IsNullOrEmpty(txtBoxSyncInterval.Text)) || (radioButtonFixedTime.Checked && String.IsNullOrEmpty(comBoxSyncDay.Text)) ||
-                (!radioButtonSyncInterval.Checked && !radioButtonFixedTime.Checked && !checkBoxRealTimeSync.Checked))
+            if (!checkBoxRealTimeSync.Checked &&
+                ((radioButtonSyncInterval.Checked && String.IsNullOrEmpty(txtBoxSyncInterval.Text)) ||
+                 (radioButtonFixedTime.Checked && String.IsNullOrEmpty(comBoxSyncDay.Text)) ||
+                 (!radioButtonSyncInterval.Checked && !radioButtonFixedTime.Checked)))
             {
                 MessageBox.Show("请填入正确的自动同步设置");
                 return;

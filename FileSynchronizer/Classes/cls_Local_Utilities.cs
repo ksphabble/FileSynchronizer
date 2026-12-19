@@ -38,24 +38,27 @@ namespace FileSynchronizer
         public static bool CheckFilterRule(string str_FilterRule, string str_FileFullName, out string str_OutMessage)
         {
             bool bl_isSkip = false;
-            string[] arr_FilterRule = String.IsNullOrEmpty(str_FilterRule) ? new string[] { } : str_FilterRule.Split(',');
+            string[] arr_FilterRule = String.IsNullOrWhiteSpace(str_FilterRule) ? Array.Empty<string>() : str_FilterRule.Split(',');
             str_OutMessage = String.Empty;
 
             //检查文件是否处于_FSBackup目录，如果存在则跳过
-            if (str_FileFullName.Contains(c_FSBackup_Str) || str_FileFullName.EndsWith(c_TempUpdFileExt_Str))
+            if (str_FileFullName.IndexOf(c_FSBackup_Str, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                str_FileFullName.EndsWith(c_TempUpdFileExt_Str, StringComparison.OrdinalIgnoreCase))
             {
                 bl_isSkip = true;
             }
 
             //检查文件是否处于排除列表，如果存在则跳过
-            Parallel.ForEach(arr_FilterRule, (i, LoopState) =>
+            foreach (string str_FilterKeyword in arr_FilterRule)
             {
-                if (str_FileFullName.Contains(i))
+                string str_TrimmedKeyword = str_FilterKeyword.Trim();
+                if (str_TrimmedKeyword.Length > 0 &&
+                    str_FileFullName.IndexOf(str_TrimmedKeyword, StringComparison.OrdinalIgnoreCase) >= 0)
                 {
                     bl_isSkip = true;
-                    LoopState.Break();
+                    break;
                 }
-            });
+            }
 
             if (bl_isSkip)
             {

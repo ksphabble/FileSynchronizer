@@ -13,6 +13,8 @@ namespace FileSynchronizer
         public static bool LogToCache { get => bl_LogToCache; set => bl_LogToCache = value; }
         static string str_CacheMsg;
         static ReaderWriterLockSlim LogWriteLock = new ReaderWriterLockSlim();
+        private static readonly object ExceptionLogLock = new object();
+        private static readonly string str_ExceptionLogFile = Path.Combine(Application.StartupPath, "FileSynchronizer.crash.log");
 
         /// <summary>
         /// 初始化日志文件
@@ -88,6 +90,59 @@ namespace FileSynchronizer
                 {
                     throw;
                 }
+            }
+        }
+
+        /// <summary>
+        /// Writes full exception details through a separate synchronous path so a crash record
+        /// does not depend on the regular log cache or its writer lock.
+        /// </summary>
+        public static void LogUnhandledException(string str_Source, object exception, bool bl_IsTerminating)
+        {
+            try
+            {
+                string str_ExceptionDetails = exception is Exception ex
+                    ? ex.ToString()
+                    : exception?.ToString() ?? "<null exception object>";
+
+                string str_LogEntry =
+                    "Timestamp: " + DateTime.Now.ToString("O") + Environment.NewLine +
+                    "Source: " + str_Source + Environment.NewLine +
+                    "ProcessId: " + System.Diagnostics.Process.GetCurrentProcess().Id + Environment.NewLine +
+                    "ThreadId: " + Thread.CurrentThread.ManagedThreadId + Environment.NewLine +
+                    "IsTerminating: " + bl_IsTerminating + Environment.NewLine +
+                    str_ExceptionDetails + Environment.NewLine +
+                    new string('-', 80) + Environment.NewLine;
+
+                try
+                {
+                    lock (ExceptionLogLock)
+                    {
+                        File.AppendAllText(str_ExceptionLogFile, str_LogEntry, Encoding.UTF8);
+                    }
+                    return;
+                }
+                catch
+                {
+                    // If the application directory cannot be written, try the user's temp directory.
+                }
+
+                try
+                {
+                    string str_FallbackLogFile = Path.Combine(Path.GetTempPath(), "FileSynchronizer.crash.log");
+                    lock (ExceptionLogLock)
+                    {
+                        File.AppendAllText(str_FallbackLogFile, str_LogEntry, Encoding.UTF8);
+                    }
+                }
+                catch
+                {
+                    // Exception handlers must not throw while the process is already failing.
+                }
+            }
+            catch
+            {
+                // Keep all failures inside the crash logger from escaping into the exception handlers.
             }
         }
 

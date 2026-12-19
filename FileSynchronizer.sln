@@ -5,7 +5,7 @@ VisualStudioVersion = 17.0.32112.339
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FileSynchronizer", "FileSynchronizer\FileSynchronizer.csproj", "{2639C7C7-96CB-4F88-B746-EF4A56D7F0FE}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Common.Components", "..\..\CommonComponents\CommonComponents\Common.Components.csproj", "{9A65EA5B-2623-49B3-B093-53756990CE24}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Common.Components", "..\CommonComponents\CommonComponents\Common.Components.csproj", "{9A65EA5B-2623-49B3-B093-53756990CE24}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
