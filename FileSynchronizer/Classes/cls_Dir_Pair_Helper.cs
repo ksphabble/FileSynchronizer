@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Data;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -2594,8 +2595,14 @@ namespace FileSynchronizer
                 str_TableName += new DirectoryInfo(g_sDir2Path).Name;
             }
 
-            string str_Where = @"FilePath='" + str_ParentDir + @"' and FileSize='" + sFileSize + @"' and FileLastModDate='" + sFileLastModDate + @"' and FileName<>'" + str_FileName + @"' and FileStatus='AC'";
+            // 只在筛选表达式中转义单引号，后续检查磁盘文件仍使用原始路径。
+            string str_Where = $"FilePath='{str_ParentDir.Replace("'", "''")}' and FileSize='{sFileSize}' " +
+                $"and FileLastModDate='{sFileLastModDate}' and FileName<>'{str_FileName.Replace("'", "''")}' and FileStatus='AC'";
             DataTable dt_FileInforDB = Files_InfoDB.GetFileInfor(str_TableName, out str_OutLogMsg);
+            if (dt_FileInforDB == null)
+            {
+                throw new InvalidOperationException($"读取配对文件信息失败（{str_TableName}）：{str_OutLogMsg}");
+            }
             DataRow[] dr_FilesInParentDir = dt_FileInforDB.Select(str_Where);
 
             if (dr_FilesInParentDir.Length > 0)
@@ -2630,67 +2637,55 @@ namespace FileSynchronizer
             OnObjectsInforReady(sInitDoneMsg);
         }
 
-        private void G_Files_Info_Dir1ObjectChanged(object sender, FileChangedEvent e)
+        private async void G_Files_Info_Dir1ObjectChanged(object sender, FileChangedEvent e)
         {
-            #region 同步间隔为0，做实时同步操作
-            if (g_iAutoSyncInterval.Equals(0))
+            if (g_iAutoSyncInterval != 0) return;
+
+            try
             {
                 switch (e.ChangeType)
                 {
                     case ChangeType.CHANGED:
-                        Fw_Dir1_OnChanged(e); break;
+                        await Fw_Dir1_OnChanged(e); break;
                     case ChangeType.CREATED:
-                        Fw_Dir1_OnCreated(e); break;
+                        await Fw_Dir1_OnCreated(e); break;
                     case ChangeType.DELETED:
-                        Fw_Dir1_OnDeleted(e); break;
+                        await Fw_Dir1_OnDeleted(e); break;
                     case ChangeType.RENAMED:
-                        Fw_Dir1_OnRenamed(e); break;
-                    case ChangeType.LOG:
-                        break;
-                    default:
-                        break;
+                        await Fw_Dir1_OnRenamed(e); break;
                 }
             }
-            #endregion
-            #region 同步间隔不为0，做定时同步操作
-            else
+            catch (Exception ex)
             {
-                return;
+                g_Files_Info.LogWatcherException(c_Dir1_Str, e, ex);
             }
-            #endregion
         }
 
-        private void G_Files_Info_Dir2ObjectChanged(object sender, FileChangedEvent e)
+        private async void G_Files_Info_Dir2ObjectChanged(object sender, FileChangedEvent e)
         {
-            #region 同步间隔为0，做实时同步操作
-            if (g_iAutoSyncInterval.Equals(0))
+            if (g_iAutoSyncInterval != 0) return;
+
+            try
             {
                 switch (e.ChangeType)
                 {
                     case ChangeType.CHANGED:
-                        Fw_Dir2_OnChanged(e); break;
+                        await Fw_Dir2_OnChanged(e); break;
                     case ChangeType.CREATED:
-                        Fw_Dir2_OnCreated(e); break;
+                        await Fw_Dir2_OnCreated(e); break;
                     case ChangeType.DELETED:
-                        Fw_Dir2_OnDeleted(e); break;
+                        await Fw_Dir2_OnDeleted(e); break;
                     case ChangeType.RENAMED:
-                        Fw_Dir2_OnRenamed(e); break;
-                    case ChangeType.LOG:
-                        break;
-                    default:
-                        break;
+                        await Fw_Dir2_OnRenamed(e); break;
                 }
             }
-            #endregion
-            #region 同步间隔不为0，做定时同步操作
-            else
+            catch (Exception ex)
             {
-                return;
+                g_Files_Info.LogWatcherException(c_Dir2_Str, e, ex);
             }
-            #endregion
         }
 
-        private async void Fw_Dir1_OnCreated(FileChangedEvent e)
+        private async Task Fw_Dir1_OnCreated(FileChangedEvent e)
         {
             int i_Type;
             string str_OutLogMsg = String.Empty;
@@ -2718,15 +2713,8 @@ namespace FileSynchronizer
             var obj_ChangedItem = FileHelper.ObjFromFullPath(str_FullPath, out i_Type);
             if (bl_Sync_CheckQueueOK && !bl_Are2FilesSame)
             {
-                Sync_Queue_Helper.Fw_Sync_AddQueue(g_sPairName, c_Dir1_Str, c_Dir2_Str, Sync_Queue_Helper.SyncAction.ADD, str_ObjectName);
-                //bool bRealTimeSyncResult = await RealTimeSyncItem(obj_ChangedItem, 0, c_Dir1_Str);
-                bool bRealTimeSyncResult = await Task.Run(() => RealTimeSyncItem(obj_ChangedItem, 0, c_Dir1_Str));
-                if (!bRealTimeSyncResult)
-                {
-                    LogPairMessage(g_sPairName, "Fw_Dir1_OnCreated - Failed to Sync", true, true, GetTraceLevel(4));
-                    LogPairMessage(g_sPairName, "Fw_Dir1_OnCreated - Remove from Queue", true, true, GetTraceLevel(4));
-                    Sync_Queue_Helper.Fw_Sync_DelQueue(g_sPairName, c_Dir1_Str, c_Dir2_Str, Sync_Queue_Helper.SyncAction.ADD, str_ObjectName);
-                }
+                await RunQueuedSyncAsync(c_Dir1_Str, str_ObjectName, Sync_Queue_Helper.SyncAction.ADD,
+                    () => RealTimeSyncItem(obj_ChangedItem, 0, c_Dir1_Str));
             }
             else
             {
@@ -2737,7 +2725,7 @@ namespace FileSynchronizer
             LogPairMessage(g_sPairName, "-----------------------------------------------------------------", true, true, GetTraceLevel(4));
         }
 
-        private async void Fw_Dir1_OnChanged(FileChangedEvent e)
+        private async Task Fw_Dir1_OnChanged(FileChangedEvent e)
         {
             int i_Type;
             string str_OutLogMsg = String.Empty;
@@ -2772,21 +2760,14 @@ namespace FileSynchronizer
                     LogPairMessage(g_sPairName, "Fw_Dir1_OnChanged - Located missing file, route to Rename action", true, true, GetTraceLevel(4));
                     FileChangedEvent e2 = e;
                     e2.OldFullPath = str_MissingFileName;
-                    Fw_Dir1_OnRenamed(e2);
+                    await Fw_Dir1_OnRenamed(e2);
                     return;
                 }
 
                 if (bl_Sync_CheckQueueOK && !bl_Are2FilesSame)
                 {
-                    Sync_Queue_Helper.Fw_Sync_AddQueue(g_sPairName, c_Dir1_Str, c_Dir2_Str, Sync_Queue_Helper.SyncAction.UPDATE, str_ObjectName);
-                    //bool bRealTimeSyncResult = await RealTimeSyncItem(obj_ChangedItem, 1, c_Dir1_Str);
-                    bool bRealTimeSyncResult = await Task.Run(() => RealTimeSyncItem(obj_ChangedItem, 1, c_Dir1_Str));
-                    if (!bRealTimeSyncResult)
-                    {
-                        LogPairMessage(g_sPairName, "Fw_Dir1_OnChanged - Failed to Sync", true, true, GetTraceLevel(4));
-                        LogPairMessage(g_sPairName, "Fw_Dir1_OnChanged - Remove from Queue", true, true, GetTraceLevel(4));
-                        Sync_Queue_Helper.Fw_Sync_DelQueue(g_sPairName, c_Dir1_Str, c_Dir2_Str, Sync_Queue_Helper.SyncAction.UPDATE, str_ObjectName);
-                    }
+                    await RunQueuedSyncAsync(c_Dir1_Str, str_ObjectName, Sync_Queue_Helper.SyncAction.UPDATE,
+                        () => RealTimeSyncItem(obj_ChangedItem, 1, c_Dir1_Str));
                 }
                 else
                 {
@@ -2799,7 +2780,7 @@ namespace FileSynchronizer
             LogPairMessage(g_sPairName, "-----------------------------------------------------------------", true, true, GetTraceLevel(4));
         }
 
-        private async void Fw_Dir1_OnDeleted(FileChangedEvent e)
+        private async Task Fw_Dir1_OnDeleted(FileChangedEvent e)
         {
             string str_OutLogMsg = String.Empty;
             string str_FullPath = e.FullPath;
@@ -2817,14 +2798,8 @@ namespace FileSynchronizer
 
             if (bl_Sync_CheckQueueOK)
             {
-                Sync_Queue_Helper.Fw_Sync_AddQueue(g_sPairName, c_Dir1_Str, c_Dir2_Str, Sync_Queue_Helper.SyncAction.DELETE, str_ObjectName);
-                bool bRealTimeSyncResult = await Task.Run(() => RealTimeSyncItem(str_FullPath, 2, c_Dir1_Str));
-                if (!bRealTimeSyncResult)
-                {
-                    LogPairMessage(g_sPairName, "Fw_Dir1_OnDeleted - Failed to Sync", true, true, GetTraceLevel(4));
-                    LogPairMessage(g_sPairName, "Fw_Dir1_OnDeleted - Remove from Queue", true, true, GetTraceLevel(4));
-                    Sync_Queue_Helper.Fw_Sync_DelQueue(g_sPairName, c_Dir1_Str, c_Dir2_Str, Sync_Queue_Helper.SyncAction.DELETE, str_ObjectName);
-                }
+                await RunQueuedSyncAsync(c_Dir1_Str, str_ObjectName, Sync_Queue_Helper.SyncAction.DELETE,
+                    () => RealTimeSyncItem(str_FullPath, 2, c_Dir1_Str));
             }
             else
             {
@@ -2835,7 +2810,7 @@ namespace FileSynchronizer
             LogPairMessage(g_sPairName, "-----------------------------------------------------------------", true, true, GetTraceLevel(4));
         }
 
-        private async void Fw_Dir1_OnRenamed(FileChangedEvent e)
+        private async Task Fw_Dir1_OnRenamed(FileChangedEvent e)
         {
             int i_Type;
             string str_OutLogMsg = String.Empty;
@@ -2856,14 +2831,8 @@ namespace FileSynchronizer
 
             if (bl_Sync_CheckQueueOK)
             {
-                Sync_Queue_Helper.Fw_Sync_AddQueue(g_sPairName, c_Dir1_Str, c_Dir2_Str, Sync_Queue_Helper.SyncAction.UPDATE, str_ObjectName);
-                bool bRealTimeSyncResult = await Task.Run(() => RealTimeSyncItem(obj_ChangedItem, 3, c_Dir1_Str, str_OldFullPath));
-                if (!bRealTimeSyncResult)
-                {
-                    LogPairMessage(g_sPairName, "Fw_Dir1_OnRenamed - Failed to Sync", true, true, GetTraceLevel(4));
-                    LogPairMessage(g_sPairName, "Fw_Dir1_OnRenamed - Remove from Queue", true, true, GetTraceLevel(4));
-                    Sync_Queue_Helper.Fw_Sync_DelQueue(g_sPairName, c_Dir1_Str, c_Dir2_Str, Sync_Queue_Helper.SyncAction.UPDATE, str_ObjectName);
-                }
+                await RunQueuedSyncAsync(c_Dir1_Str, str_ObjectName, Sync_Queue_Helper.SyncAction.UPDATE,
+                    () => RealTimeSyncItem(obj_ChangedItem, 3, c_Dir1_Str, str_OldFullPath));
             }
             else
             {
@@ -2874,7 +2843,7 @@ namespace FileSynchronizer
             LogPairMessage(g_sPairName, "-----------------------------------------------------------------", true, true, GetTraceLevel(4));
         }
 
-        private async void Fw_Dir2_OnCreated(FileChangedEvent e)
+        private async Task Fw_Dir2_OnCreated(FileChangedEvent e)
         {
             int i_Type;
             string str_OutLogMsg = String.Empty;
@@ -2902,14 +2871,8 @@ namespace FileSynchronizer
             var obj_ChangedItem = FileHelper.ObjFromFullPath(str_FullPath, out i_Type);
             if (bl_Sync_CheckQueueOK && !bl_Are2FilesSame)
             {
-                Sync_Queue_Helper.Fw_Sync_AddQueue(g_sPairName, c_Dir2_Str, c_Dir1_Str, Sync_Queue_Helper.SyncAction.ADD, str_ObjectName);
-                bool bRealTimeSyncResult = await Task.Run(() => RealTimeSyncItem(obj_ChangedItem, 0, c_Dir2_Str));
-                if (!bRealTimeSyncResult)
-                {
-                    LogPairMessage(g_sPairName, "Fw_Dir2_OnCreated - Failed to Sync", true, true, GetTraceLevel(4));
-                    LogPairMessage(g_sPairName, "Fw_Dir2_OnCreated - Remove from Queue", true, true, GetTraceLevel(4));
-                    Sync_Queue_Helper.Fw_Sync_DelQueue(g_sPairName, c_Dir2_Str, c_Dir1_Str, Sync_Queue_Helper.SyncAction.ADD, str_ObjectName);
-                }
+                await RunQueuedSyncAsync(c_Dir2_Str, str_ObjectName, Sync_Queue_Helper.SyncAction.ADD,
+                    () => RealTimeSyncItem(obj_ChangedItem, 0, c_Dir2_Str));
             }
             else
             {
@@ -2920,7 +2883,7 @@ namespace FileSynchronizer
             LogPairMessage(g_sPairName, "-----------------------------------------------------------------", true, true, GetTraceLevel(4));
         }
 
-        private async void Fw_Dir2_OnChanged(FileChangedEvent e)
+        private async Task Fw_Dir2_OnChanged(FileChangedEvent e)
         {
             int i_Type;
             string str_OutLogMsg = String.Empty;
@@ -2955,20 +2918,14 @@ namespace FileSynchronizer
                     LogPairMessage(g_sPairName, "Fw_Dir2_OnChanged - Located missing file, route to Rename action", true, true, GetTraceLevel(4));
                     FileChangedEvent e2 = e;
                     e2.OldFullPath = str_MissingFileName;
-                    Fw_Dir2_OnRenamed(e2);
+                    await Fw_Dir2_OnRenamed(e2);
                     return;
                 }
 
                 if (bl_Sync_CheckQueueOK && !bl_Are2FilesSame)
                 {
-                    Sync_Queue_Helper.Fw_Sync_AddQueue(g_sPairName, c_Dir2_Str, c_Dir1_Str, Sync_Queue_Helper.SyncAction.UPDATE, str_ObjectName);
-                    bool bRealTimeSyncResult = await Task.Run(() => RealTimeSyncItem(obj_ChangedItem, 1, c_Dir2_Str));
-                    if (!bRealTimeSyncResult)
-                    {
-                        LogPairMessage(g_sPairName, "Fw_Dir2_OnChanged - Failed to Sync", true, true, GetTraceLevel(4));
-                        LogPairMessage(g_sPairName, "Fw_Dir2_OnChanged - Remove from Queue", true, true, GetTraceLevel(4));
-                        Sync_Queue_Helper.Fw_Sync_DelQueue(g_sPairName, c_Dir2_Str, c_Dir1_Str, Sync_Queue_Helper.SyncAction.UPDATE, str_ObjectName);
-                    }
+                    await RunQueuedSyncAsync(c_Dir2_Str, str_ObjectName, Sync_Queue_Helper.SyncAction.UPDATE,
+                        () => RealTimeSyncItem(obj_ChangedItem, 1, c_Dir2_Str));
                 }
                 else
                 {
@@ -2981,7 +2938,7 @@ namespace FileSynchronizer
             LogPairMessage(g_sPairName, "-----------------------------------------------------------------", true, true, GetTraceLevel(4));
         }
 
-        private async void Fw_Dir2_OnDeleted(FileChangedEvent e)
+        private async Task Fw_Dir2_OnDeleted(FileChangedEvent e)
         {
             string str_OutLogMsg = String.Empty;
             string str_FullPath = e.FullPath;
@@ -2999,14 +2956,8 @@ namespace FileSynchronizer
 
             if (bl_Sync_CheckQueueOK)
             {
-                Sync_Queue_Helper.Fw_Sync_AddQueue(g_sPairName, c_Dir2_Str, c_Dir1_Str, Sync_Queue_Helper.SyncAction.DELETE, str_ObjectName);
-                bool bRealTimeSyncResult = await Task.Run(() => RealTimeSyncItem(str_FullPath, 2, c_Dir2_Str));
-                if (!bRealTimeSyncResult)
-                {
-                    LogPairMessage(g_sPairName, "Fw_Dir2_OnDeleted - Failed to Sync", true, true, GetTraceLevel(4));
-                    LogPairMessage(g_sPairName, "Fw_Dir2_OnDeleted - Remove from Queue", true, true, GetTraceLevel(4));
-                    Sync_Queue_Helper.Fw_Sync_DelQueue(g_sPairName, c_Dir2_Str, c_Dir1_Str, Sync_Queue_Helper.SyncAction.DELETE, str_ObjectName);
-                }
+                await RunQueuedSyncAsync(c_Dir2_Str, str_ObjectName, Sync_Queue_Helper.SyncAction.DELETE,
+                    () => RealTimeSyncItem(str_FullPath, 2, c_Dir2_Str));
             }
             else
             {
@@ -3017,7 +2968,7 @@ namespace FileSynchronizer
             LogPairMessage(g_sPairName, "-----------------------------------------------------------------", true, true, GetTraceLevel(4));
         }
 
-        private async void Fw_Dir2_OnRenamed(FileChangedEvent e)
+        private async Task Fw_Dir2_OnRenamed(FileChangedEvent e)
         {
             int i_Type;
             string str_OutLogMsg = String.Empty;
@@ -3038,14 +2989,8 @@ namespace FileSynchronizer
 
             if (bl_Sync_CheckQueueOK)
             {
-                Sync_Queue_Helper.Fw_Sync_AddQueue(g_sPairName, c_Dir2_Str, c_Dir1_Str, Sync_Queue_Helper.SyncAction.UPDATE, str_ObjectName);
-                bool bRealTimeSyncResult = await Task.Run(() => RealTimeSyncItem(obj_ChangedItem, 3, c_Dir2_Str, str_OldFullPath));
-                if (!bRealTimeSyncResult)
-                {
-                    LogPairMessage(g_sPairName, "Fw_Dir2_OnRenamed - Failed to Sync", true, true, GetTraceLevel(4));
-                    LogPairMessage(g_sPairName, "Fw_Dir2_OnRenamed - Remove from Queue", true, true, GetTraceLevel(4));
-                    Sync_Queue_Helper.Fw_Sync_DelQueue(g_sPairName, c_Dir2_Str, c_Dir1_Str, Sync_Queue_Helper.SyncAction.UPDATE, str_ObjectName);
-                }
+                await RunQueuedSyncAsync(c_Dir2_Str, str_ObjectName, Sync_Queue_Helper.SyncAction.UPDATE,
+                    () => RealTimeSyncItem(obj_ChangedItem, 3, c_Dir2_Str, str_OldFullPath));
             }
             else
             {
@@ -3054,6 +2999,31 @@ namespace FileSynchronizer
             }
 
             LogPairMessage(g_sPairName, "-----------------------------------------------------------------", true, true, GetTraceLevel(4));
+        }
+
+        private async Task RunQueuedSyncAsync(string fromDir, string objectName, Sync_Queue_Helper.SyncAction action,
+            Func<Task<bool>> sync, [CallerMemberName] string handler = "")
+        {
+            string toDir = fromDir == c_Dir1_Str ? c_Dir2_Str : c_Dir1_Str;
+            Sync_Queue_Helper.Fw_Sync_AddQueue(g_sPairName, fromDir, toDir, action, objectName);
+            bool succeeded = false;
+            try
+            {
+                succeeded = await Task.Run(sync);
+            }
+            finally
+            {
+                // 成功时由另一侧的事件移除标记。失败或抛出异常时在这里清理，避免拦截后续变更。
+                if (!succeeded)
+                {
+                    Sync_Queue_Helper.Fw_Sync_DelQueue(g_sPairName, fromDir, toDir, action, objectName);
+                }
+            }
+
+            if (!succeeded)
+            {
+                LogPairMessage(g_sPairName, handler + " - Failed to Sync, removed from queue", true, true, GetTraceLevel(4));
+            }
         }
 
         private async Task<bool> RealTimeSyncItem(object obj_SyncItem, int int_Action, string str_DirIdx, string str_OldFullPath = "")

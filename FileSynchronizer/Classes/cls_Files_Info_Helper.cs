@@ -196,32 +196,42 @@ namespace FileSynchronizer
 
         private async void Fw_Dir1_ObjectChanged(object sender, FileChangedEvent e)
         {
-            int i_Type;
-            string str_OutLogMsg = String.Empty;
-            string str_FullPath = e.FullPath;
-            var obj_ChangedItem = FileHelper.ObjFromFullPath(str_FullPath, out i_Type);
-            if (CheckFilterRule(g_sFilterRule, str_FullPath, out str_OutLogMsg)) return;
-            //Thread thread = new Thread(new ParameterizedThreadStart(LoadObjects1));
-            //thread.IsBackground = true;
-            //thread.Start(i_Type >= 0 ? i_Type : 2);
-            await Task.Run(() => LoadObjects1(i_Type >= 0 ? i_Type : 2));
-
-            OnDir1ObjectChanged(e);
+            try
+            {
+                if (CheckFilterRule(g_sFilterRule, e.FullPath, out _)) return;
+                FileHelper.ObjFromFullPath(e.FullPath, out int i_Type);
+                await Task.Run(() => LoadObjects1(i_Type >= 0 ? i_Type : 2));
+                OnDir1ObjectChanged(e);
+            }
+            catch (Exception ex)
+            {
+                LogWatcherException(c_Dir1_Str, e, ex);
+            }
         }
 
         private async void Fw_Dir2_ObjectChanged(object sender, FileChangedEvent e)
         {
-            int i_Type;
-            string str_OutLogMsg = String.Empty;
-            string str_FullPath = e.FullPath;
-            var obj_ChangedItem = FileHelper.ObjFromFullPath(str_FullPath, out i_Type);
-            if (CheckFilterRule(g_sFilterRule, str_FullPath, out str_OutLogMsg)) return;
-            //Thread thread = new Thread(new ParameterizedThreadStart(LoadObjects2));
-            //thread.IsBackground = true;
-            //thread.Start(i_Type >= 0 ? i_Type : 2);
-            await Task.Run(() => LoadObjects2(i_Type >= 0 ? i_Type : 2));
+            try
+            {
+                if (CheckFilterRule(g_sFilterRule, e.FullPath, out _)) return;
+                FileHelper.ObjFromFullPath(e.FullPath, out int i_Type);
+                await Task.Run(() => LoadObjects2(i_Type >= 0 ? i_Type : 2));
+                OnDir2ObjectChanged(e);
+            }
+            catch (Exception ex)
+            {
+                LogWatcherException(c_Dir2_Str, e, ex);
+            }
+        }
 
-            OnDir2ObjectChanged(e);
+        internal void LogWatcherException(string dir, FileChangedEvent e, Exception ex)
+        {
+            string source = $"FileWatcher | Pair={g_sPairName} | Dir={dir} | Event={e?.ChangeType} | Path={e?.FullPath}";
+            if (!string.IsNullOrEmpty(e?.OldFullPath))
+            {
+                source += $" | OldPath={e.OldFullPath}";
+            }
+            cls_LogProgramFile.LogUnhandledException(source, ex, false);
         }
 
         private bool ValidateBothDrivesExist()
